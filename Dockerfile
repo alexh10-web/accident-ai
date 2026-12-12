@@ -1,5 +1,5 @@
 # Single-container Reflex deployment for services like Render
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 
 # Устанавливаем uv для быстрой установки зависимостей
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
@@ -19,7 +19,7 @@ ENV REFLEX_API_URL=${API_URL:-http://localhost:$PORT}
 RUN uv run reflex export --frontend-only --no-zip
 
 # --- Финальный образ ---
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 ARG PORT=10000
 ENV PORT=$PORT
