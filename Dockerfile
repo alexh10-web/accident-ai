@@ -23,7 +23,6 @@ RUN pip install --no-cache-dir uv && \
 # (Убедитесь, что pyproject.toml и uv.lock существуют в вашем проекте)
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
-
 # Копируем остальной код проекта
 COPY . .
 
