@@ -1,42 +1,21 @@
-FROM python:3.13-slim AS builder
+FROM python:3.12-slim
 
-# Устанавливаем uv (копируем из официального образа)
+# Устанавливаем uv для быстрой установки зависимостей
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
-
-ENV UV_COMPILE_BYTECODE=1 UV_NO_CACHE=1 PATH="/app/.venv/bin:$PATH"
-
-WORKDIR /app
-COPY requirements.txt .
-RUN uv venv && uv pip install -r requirements.txt
-
-COPY . .
-
-ARG PORT=10000
-ARG API_URL
-ENV PORT=$PORT
-ENV REFLEX_API_URL=${API_URL:-http://localhost:$PORT}
-
-# Собираем фронтенд
-RUN reflex export --frontend-only --no-zip
-
-# --- Финальный образ ---
-FROM python:3.13-slim
-
-ARG PORT=10000
-ENV PORT=$PORT
-ENV REFLEX_REDIS_URL=redis://localhost
-ENV PYTHONUNBUFFERED=1
-ENV PATH="/app/.venv/bin:$PATH"
 
 # Устанавливаем Caddy и Redis
 RUN apt-get update -y && apt-get install -y caddy redis-server && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Копируем виртуальное окружение и собранный фронтенд
-COPY --from=builder /app/.venv /app/.venv
-COPY --from=builder /app/.web/_static /app/.web/_static
-COPY --from=builder /app /app
+# Копируем файлы проекта
+COPY . .
+
+# Устанавливаем Python-зависимости
+RUN pip install -r requirements.txt
+
+# Собираем фронтенд (стандартная команда, без отключения SSR)
+RUN reflex export --frontend-only --no-zip
 
 # Создаем конфигурацию Caddy
 RUN cat > Caddyfile <<EOF
@@ -53,8 +32,11 @@ route {
 }
 EOF
 
+# Перемещаем собранный фронтенд
 RUN mkdir -p /srv && cp -r .web/_static/* /srv/
 
+ENV PORT=10000
 EXPOSE $PORT
 
+# Запускаем всё
 CMD redis-server --daemonize yes && caddy start && reflex run --env prod --backend-only
