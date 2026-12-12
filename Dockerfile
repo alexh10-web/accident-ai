@@ -21,8 +21,8 @@ COPY . .
 
 # Устанавливаем Python-зависимости
 RUN pip install -r requirements.txt
-
-# Собираем фронтенд
+# Собираем фронтенд (с принудительным указанием хоста для Docker)
+RUN find .web -name "vite.config.js" -exec sed -i 's/host: "localhost"/host: "127.0.0.1"/g' {} \; || true
 RUN REFLEX_SSR=false reflex export --frontend-only --no-zip
 # Создаем конфигурацию Caddy для проксирования запросов к бэкенду
 RUN cat > Caddyfile <<EOF
