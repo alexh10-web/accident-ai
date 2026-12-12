@@ -12,7 +12,7 @@ WORKDIR /app
 COPY . .
 
 RUN pip install -r requirements.txt
-RUN reflex init
+RUN reflex init --template blank
 RUN reflex export --frontend-only --no-zip
 
 RUN cat > Caddyfile <<EOF
