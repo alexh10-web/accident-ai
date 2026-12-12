@@ -23,8 +23,7 @@ COPY . .
 RUN pip install -r requirements.txt
 
 # Собираем фронтенд
-RUN reflex export --frontend-only --no-zip
-
+RUN REFLEX_SSR=false reflex export --frontend-only --no-zip
 # Создаем конфигурацию Caddy для проксирования запросов к бэкенду
 RUN cat > Caddyfile <<EOF
 :{\$PORT}
