@@ -5,21 +5,20 @@ import numpy as np
 import os
 
 # =======================================================================
-# --- 1. УМНАЯ ЗАГРУЗКА МОДЕЛИ ---
+# --- 1. ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ (без загрузки) ---
 # =======================================================================
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Список возможных путей к папке assets (проверит все варианты)
+# Мы не загружаем модель здесь! Просто храним пути.
+MODEL_PATH = None
+FEATURES_PATH = None
+
 possible_paths = [
     os.path.join(BASE_DIR, "assets"),
     os.path.join(BASE_DIR, "..", "assets"),
     os.path.join(BASE_DIR, "..", "..", "assets"),
     "/Users/alexh/Documents/accident_ai/assets",
-    "/Users/alexh/PycharmProjects/WelcomeScreen/accident_reflex/accident_reflex/assets"
 ]
-
-MODEL_PATH = None
-FEATURES_PATH = None
 
 for path in possible_paths:
     test_model = os.path.join(path, "xgb_model.pkl")
@@ -28,20 +27,6 @@ for path in possible_paths:
         MODEL_PATH = test_model
         FEATURES_PATH = test_feat
         break
-
-try:
-    if MODEL_PATH and FEATURES_PATH:
-        model = joblib.load(MODEL_PATH)
-        expected_features = joblib.load(FEATURES_PATH)
-        MODEL_LOADED_ON_START = True
-        print(f"✅ Модель успешно загружена из: {MODEL_PATH}")
-    else:
-        raise FileNotFoundError("Не удалось найти xgb_model.pkl и xgb_features.pkl.")
-except Exception as e:
-    model = None
-    expected_features = None
-    MODEL_LOADED_ON_START = False
-    print(f"❌ Ошибка загрузки модели: {e}")
 
 
 # --- 2. СОСТОЯНИЕ ПРИЛОЖЕНИЯ ---
@@ -59,38 +44,61 @@ class State(rx.State):
     has_amenity: bool = False
 
     prob_percent: float = -1.0
-    is_model_loaded: bool = MODEL_LOADED_ON_START
+    is_model_loaded: bool = False  # По умолчанию False
     show_photo: bool = False
 
-    # Сеттеры для ползунков
-    def set_temp_c(self, val: list[float]): self.temp_c = val[0]
+    # Сеттеры
+    def set_temp_c(self, val: list[float]):
+        self.temp_c = val[0]
 
-    def set_visibility_km(self, val: list[float]): self.visibility_km = val[0]
+    def set_visibility_km(self, val: list[float]):
+        self.visibility_km = val[0]
 
-    def set_wind_kmh(self, val: list[float]): self.wind_kmh = val[0]
+    def set_wind_kmh(self, val: list[float]):
+        self.wind_kmh = val[0]
 
-    def set_precip_mm(self, val: list[float]): self.precip_mm = val[0]
+    def set_precip_mm(self, val: list[float]):
+        self.precip_mm = val[0]
 
-    # Сеттеры для тумблеров
-    def set_is_night(self, val: bool): self.is_night = val
+    def set_is_night(self, val: bool):
+        self.is_night = val
 
-    def set_has_signal(self, val: bool): self.has_signal = val
+    def set_has_signal(self, val: bool):
+        self.has_signal = val
 
-    def set_has_junction(self, val: bool): self.has_junction = val
+    def set_has_junction(self, val: bool):
+        self.has_junction = val
 
-    def set_has_crossing(self, val: bool): self.has_crossing = val
+    def set_has_crossing(self, val: bool):
+        self.has_crossing = val
 
-    def set_has_bump(self, val: bool): self.has_bump = val
+    def set_has_bump(self, val: bool):
+        self.has_bump = val
 
-    def set_has_amenity(self, val: bool): self.has_amenity = val
+    def set_has_amenity(self, val: bool):
+        self.has_amenity = val
 
     def toggle_photo(self):
         self.show_photo = not self.show_photo
 
     def calculate_risk(self):
-        if not self.is_model_loaded or model is None:
-            return
+        # ЛЕНИВАЯ ЗАГРУЗКА: Загружаем модель только при первом клике
+        if not self.is_model_loaded:
+            if MODEL_PATH and FEATURES_PATH:
+                try:
+                    # Загружаем модель здесь
+                    global model, expected_features
+                    model = joblib.load(MODEL_PATH)
+                    expected_features = joblib.load(FEATURES_PATH)
+                    self.is_model_loaded = True
+                except Exception as e:
+                    print(f"Ошибка загрузки модели: {e}")
+                    return
+            else:
+                print("Файлы модели не найдены.")
+                return
 
+        # Конвертация
         temp_f = (self.temp_c * 9 / 5) + 32
         visibility_mi = self.visibility_km / 1.609
         wind_mph = self.wind_kmh / 1.609
@@ -185,13 +193,6 @@ def index():
                     )
                 ),
 
-                rx.cond(
-                    State.is_model_loaded,
-                    rx.box(),
-                    rx.text("❌ Ошибка загрузки модели. Проверьте пути.", color="#FF3B30", font_weight="bold",
-                            margin_y="1em")
-                ),
-
                 rx.form(
                     rx.hstack(
                         glass_card(
@@ -246,8 +247,7 @@ def index():
                         spacing="6", width="100%"
                     ),
                     rx.button("Рассчитать риск", on_click=State.calculate_risk, width="100%", margin_top="2em",
-                              background="#34C759", color="white", border_radius="16px", padding="12px",
-                              is_disabled=~State.is_model_loaded),
+                              background="#34C759", color="white", border_radius="16px", padding="12px"),
                     width="100%",
                 ),
 
@@ -273,7 +273,6 @@ def index():
                                     background=rx.cond(State.is_night, "rgba(255,255,255,0.1)", "rgba(0,0,0,0.1)"),
                                     border_radius="12px", margin_top="1em", overflow="hidden",
                                 ),
-                                # Вывод процентов с одним знаком после запятой
                                 rx.heading(f"{State.prob_percent:.1f}%", size="9",
                                            color=rx.cond(State.is_night, "white", "#1c1c1e"), text_align="center",
                                            margin_top="1em", text_shadow=f"0 0 30px {get_risk_color()}"),
