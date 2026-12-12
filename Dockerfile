@@ -1,24 +1,43 @@
-FROM python:3.12-slim
+# Single-container Reflex deployment for services like Render
+FROM python:3.12-slim AS builder
 
 # Устанавливаем uv для быстрой установки зависимостей
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+WORKDIR /app
+COPY requirements.txt .
+RUN uv venv && uv pip install -r requirements.txt
+
+COPY . .
+
+ARG PORT=10000
+ARG API_URL
+ENV PORT=$PORT
+ENV REFLEX_API_URL=${API_URL:-http://localhost:$PORT}
+
+# Собираем фронтенд (с исправлением из новой версии Reflex)
+RUN reflex export --frontend-only --no-zip
+
+# --- Финальный образ ---
+FROM python:3.12-slim
+
+ARG PORT=10000
+ENV PORT=$PORT
+ENV REFLEX_REDIS_URL=redis://localhost
+ENV PYTHONUNBUFFERED=1
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Устанавливаем Caddy и Redis
 RUN apt-get update -y && apt-get install -y caddy redis-server && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Копируем файлы проекта
-COPY . .
+# Копируем виртуальное окружение и собранный фронтенд из builder-этапа
+COPY --from=builder /app/.venv /app/.venv
+COPY --from=builder /app/.web/_static /app/.web/_static
+COPY --from=builder /app /app
 
-# Устанавливаем Python-зависимости
-RUN pip install -r requirements.txt
-
-# Принудительно указываем хост для Vite (исправление бага Docker)
-RUN find .web -name "vite.config.js" -exec sed -i 's/host: "localhost"/host: "127.0.0.1"/g' {} \; || true
-RUN reflex export --frontend-only --no-zip
-
-# Создаем конфигурацию Caddy
+# Создаем конфигурацию Caddy для проксирования запросов к бэкенду
 RUN cat > Caddyfile <<EOF
 :{\$PORT}
 encode gzip
@@ -33,11 +52,8 @@ route {
 }
 EOF
 
-# Перемещаем собранный фронтенд
 RUN mkdir -p /srv && cp -r .web/_static/* /srv/
 
-ENV PORT=10000
 EXPOSE $PORT
 
-# Запускаем всё
 CMD redis-server --daemonize yes && caddy start && reflex run --env prod --backend-only
