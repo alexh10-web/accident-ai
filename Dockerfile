@@ -15,8 +15,8 @@ ARG API_URL
 ENV PORT=$PORT
 ENV REFLEX_API_URL=${API_URL:-http://localhost:$PORT}
 
-# Собираем фронтенд (с исправлением из новой версии Reflex)
-RUN reflex export --frontend-only --no-zip
+# Собираем фронтенд (используем uv run, чтобы команда нашлась)
+RUN uv run reflex export --frontend-only --no-zip
 
 # --- Финальный образ ---
 FROM python:3.12-slim
