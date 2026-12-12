@@ -1,57 +1,43 @@
-# =======================================================================
-# 1. СТАДИЯ СБОРКИ (BUILDER)
-# =======================================================================
-FROM python:3.13-slim AS builder
+FROM python:3.12-slim
 
-# Устанавливаем uv для быстрой установки зависимостей
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+# Настройки окружения
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_NO_CACHE=1 \
+    NODE_OPTIONS="--max-old-space-size=1024" \
+    PORT=10000 \
+    REFLEX_REDIS_URL=redis://localhost
 
 WORKDIR /app
 
-# Копируем файл зависимостей и устанавливаем их в виртуальное окружение
-COPY requirements.txt .
-RUN uv venv && uv pip install -r requirements.txt
+# Устанавливаем uv, Caddy (веб-сервер) и Redis (для сессий)
+RUN pip install --no-cache-dir uv && \
+    apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    unzip \
+    caddy \
+    redis-server \
+    && rm -rf /var/lib/apt/lists/*
 
-# Копируем весь остальной код проекта
+# Копируем манифесты зависимостей и ставим пакеты
+# (Убедитесь, что pyproject.toml и uv.lock существуют в вашем проекте)
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev
+
+# Копируем остальной код проекта
 COPY . .
 
-# Переменные окружения для сборки
-ARG PORT=10000
-ARG API_URL
-ENV PORT=$PORT
-ENV REFLEX_API_URL=${API_URL:-http://localhost:$PORT}
+# Аргументы для сборки (Render подставит свой URL)
+ARG API_URL=http://localhost:10000
+ENV REFLEX_API_URL=${API_URL}
 
-# --- ИСПРАВЛЕНИЕ БАГА VITE В DOCKER ---
-# Принудительно меняем localhost на 127.0.0.1 в конфиге Vite,
-# чтобы избежать ошибки ECONNREFUSED (IPv6 vs IPv4)
+# --- ИСПРАВЛЕНИЕ БАГА VITE (Docker IPv6 vs IPv4) ---
 RUN find .web -name "vite.config.js" -exec sed -i 's/host: "localhost"/host: "127.0.0.1"/g' {} \; || true
 
-# Собираем фронтенд (используем uv run, чтобы команда нашлась)
+# Собираем фронтенд (без reflex init, так как проект уже готов)
 RUN uv run reflex export --frontend-only --no-zip
 
-# =======================================================================
-# 2. ФИНАЛЬНЫЙ ОБРАЗ (ДЛЯ ЗАПУСКА)
-# =======================================================================
-FROM python:3.13-slim
-
-ARG PORT=10000
-ENV PORT=$PORT
-ENV REFLEX_REDIS_URL=redis://localhost
-ENV PYTHONUNBUFFERED=1
-# Добавляем виртуальное окружение в PATH
-ENV PATH="/app/.venv/bin:$PATH"
-
-# Устанавливаем Caddy (веб-сервер) и Redis
-RUN apt-get update -y && apt-get install -y caddy redis-server && rm -rf /var/lib/apt/lists/*
-
-WORKDIR /app
-
-# Копируем виртуальное окружение и собранный фронтенд из builder-этапа
-COPY --from=builder /app/.venv /app/.venv
-COPY --from=builder /app/.web/_static /app/.web/_static
-COPY --from=builder /app /app
-
-# Создаем конфигурацию Caddy для проксирования запросов к бэкенду
+# Настраиваем Caddy для раздачи статики и проксирования бэкенда
 RUN cat > Caddyfile <<EOF
 :{\$PORT}
 encode gzip
@@ -66,10 +52,10 @@ route {
 }
 EOF
 
-# Перемещаем собранный фронтенд в папку для Caddy
+# Копируем собранный фронтенд в папку для Caddy
 RUN mkdir -p /srv && cp -r .web/_static/* /srv/
 
 EXPOSE $PORT
 
 # Запускаем Redis, Caddy и бэкенд Reflex
-CMD redis-server --daemonize yes && caddy start && reflex run --env prod --backend-only
+CMD redis-server --daemonize yes && caddy start && uv run reflex run --env prod --backend-only
