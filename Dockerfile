@@ -15,7 +15,7 @@ COPY . .
 RUN pip install -r requirements.txt
 
 # Собираем фронтенд (стандартная команда, без отключения SSR)
-RUN reflex export --frontend-only --no-zip
+RUN REFLEX_SSR=false reflex export --frontend-only --no-zip
 
 # Создаем конфигурацию Caddy
 RUN cat > Caddyfile <<EOF
