@@ -19,10 +19,10 @@ RUN pip install --no-cache-dir uv && \
     redis-server \
     && rm -rf /var/lib/apt/lists/*
 
-# Копируем манифесты зависимостей и ставим пакеты
-# (Убедитесь, что pyproject.toml и uv.lock существуют в вашем проекте)
-COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev
+# Копируем файл зависимостей
+COPY requirements.txt ./
+# Устанавливаем зависимости через uv (или pip)
+RUN uv pip install --system -r requirements.txt
 # Копируем остальной код проекта
 COPY . .
 
