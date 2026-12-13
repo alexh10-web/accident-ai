@@ -52,7 +52,7 @@ route {
 EOF
 
 # Копируем собранный фронтенд в папку для Caddy
-RUN mkdir -p /srv && cp -r .web/_static/* /srv/
+RUN mkdir -p /srv && cp -r .web/build/client/* /srv/
 
 EXPOSE $PORT
 
